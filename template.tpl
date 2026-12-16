@@ -46,6 +46,71 @@ ___TEMPLATE_PARAMETERS___
     ]
   },
   {
+    "type": "RADIO",
+    "name": "origem",
+    "displayName": "Dados da venda",
+    "simpleValueType": true,
+    "defaultValue": "campos",
+    "radioItems": [
+      {
+        "value": "campos",
+        "displayValue": "Campos da tag"
+      },
+      {
+        "value": "kronos",
+        "displayValue": "Venda do Kronos",
+        "help": "Lê a venda do evento Purch - GA4 e devolve o resultado ao Kronos."
+      }
+    ]
+  },
+  {
+    "type": "GROUP",
+    "name": "grupoKronos",
+    "displayName": "Venda do Kronos",
+    "groupStyle": "ZIPPY_OPEN",
+    "subParams": [
+      {
+        "type": "SELECT",
+        "name": "kronosValor",
+        "displayName": "Valor da compra",
+        "simpleValueType": true,
+        "defaultValue": "subtotal",
+        "selectItems": [
+          {
+            "value": "subtotal",
+            "displayValue": "Subtotal dos itens"
+          },
+          {
+            "value": "total",
+            "displayValue": "Total do pedido"
+          }
+        ]
+      },
+      {
+        "type": "TEXT",
+        "name": "kronosItemId",
+        "displayName": "Formato do item_id",
+        "simpleValueType": true,
+        "help": "Use {product_id}, {variant_id} e {sku}.",
+        "defaultValue": "shopify_BR_{product_id}_{variant_id}"
+      },
+      {
+        "type": "CHECKBOX",
+        "name": "kronosSemClientId",
+        "checkboxText": "Sem client_id, enviar com um client_id criado a partir do pedido",
+        "simpleValueType": true,
+        "defaultValue": false
+      }
+    ],
+    "enablingConditions": [
+      {
+        "paramName": "origem",
+        "paramValue": "kronos",
+        "type": "EQUALS"
+      }
+    ]
+  },
+  {
     "type": "GROUP",
     "name": "grupoSessao",
     "displayName": "Sessão",
@@ -58,7 +123,14 @@ ___TEMPLATE_PARAMETERS___
         "simpleValueType": true,
         "valueValidators": [
           {
-            "type": "NON_EMPTY"
+            "type": "NON_EMPTY",
+            "enablingConditions": [
+              {
+                "paramName": "origem",
+                "paramValue": "kronos",
+                "type": "NOT_EQUALS"
+              }
+            ]
           }
         ]
       },
@@ -111,6 +183,13 @@ ___TEMPLATE_PARAMETERS___
           }
         ]
       }
+    ],
+    "enablingConditions": [
+      {
+        "paramName": "origem",
+        "paramValue": "kronos",
+        "type": "NOT_EQUALS"
+      }
     ]
   },
   {
@@ -126,7 +205,14 @@ ___TEMPLATE_PARAMETERS___
         "simpleValueType": true,
         "valueValidators": [
           {
-            "type": "NON_EMPTY"
+            "type": "NON_EMPTY",
+            "enablingConditions": [
+              {
+                "paramName": "origem",
+                "paramValue": "kronos",
+                "type": "NOT_EQUALS"
+              }
+            ]
           }
         ]
       },
@@ -193,6 +279,13 @@ ___TEMPLATE_PARAMETERS___
           }
         ]
       }
+    ],
+    "enablingConditions": [
+      {
+        "paramName": "origem",
+        "paramValue": "kronos",
+        "type": "NOT_EQUALS"
+      }
     ]
   },
   {
@@ -255,6 +348,13 @@ ___TEMPLATE_PARAMETERS___
         "checkboxText": "Usar o endereço do comprador quando não houver localização nem IP",
         "simpleValueType": true,
         "defaultValue": true
+      }
+    ],
+    "enablingConditions": [
+      {
+        "paramName": "origem",
+        "paramValue": "kronos",
+        "type": "NOT_EQUALS"
       }
     ]
   },
@@ -328,6 +428,13 @@ ___TEMPLATE_PARAMETERS___
           }
         ]
       }
+    ],
+    "enablingConditions": [
+      {
+        "paramName": "origem",
+        "paramValue": "kronos",
+        "type": "NOT_EQUALS"
+      }
     ]
   },
   {
@@ -399,6 +506,13 @@ ___TEMPLATE_PARAMETERS___
         "simpleValueType": true,
         "defaultValue": false
       }
+    ],
+    "enablingConditions": [
+      {
+        "paramName": "origem",
+        "paramValue": "kronos",
+        "type": "NOT_EQUALS"
+      }
     ]
   }
 ]
@@ -414,6 +528,13 @@ const makeString = require('makeString');
 const getType = require('getType');
 const decodeUriComponent = require('decodeUriComponent');
 const sha256Sync = require('sha256Sync');
+const Math = require('Math');
+const getTimestampMillis = require('getTimestampMillis');
+const encodeUriComponent = require('encodeUriComponent');
+const getEventData = require('getEventData');
+const getRequestHeader = require('getRequestHeader');
+const setResponseHeader = require('setResponseHeader');
+const getContainerVersion = require('getContainerVersion');
 
 const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA',
   'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
@@ -610,113 +731,318 @@ function montarUserData(u, paisId) {
   return out.sha256_email_address || out.sha256_phone_number || out.address || getType(u.user_data) === 'object' ? out : undefined;
 }
 
-const sessao = tabela(data.sessionFields);
-const venda = tabela(data.purchaseFields);
-sessao.client_id = data.clientId;
-sessao.session_id = data.sessionId;
-venda.transaction_id = data.transactionId;
-venda.value = data.value;
-venda.currency = data.currency;
-venda.items = data.items;
-const localTab = tabela(data.locationFields);
-const usuario = tabela(data.userDataFields);
-const outros = tabela(data.otherFields);
-const userData = montarUserData(usuario, pais(data.locDefaultCountry));
+const NOME = 'Wascer | GA4 Measurement Protocol';
+const KRONOS = data.origem === 'kronos';
 
-const payload = {
-  client_id: sessao.client_id,
-  events: [{ name: 'purchase', params: {} }]
-};
-
-if (sessao.user_id) payload.user_id = sessao.user_id;
-if (sessao.timestamp_micros) payload.timestamp_micros = sessao.timestamp_micros;
-if (sessao.ip_override) payload.ip_override = sessao.ip_override;
-if (userData) payload.user_data = userData;
-if (outros.consent) payload.consent = outros.consent;
-if (outros.device) payload.device = outros.device;
-if (outros.user_properties) payload.user_properties = outros.user_properties;
-
-// Localização: os campos da tag e, sem eles e sem IP, o endereço do comprador.
-let origemLocal = 'campos';
-const pronto = getType(localTab.user_location) === 'object' ? localTab.user_location : {};
-const paisDoCampo = texto(localTab.country);
-// Campo preenchido vale sobre o mesmo dado do objeto pronto; o que faltar vem do objeto.
-let local = montarLocal({
-  city: texto(localTab.city) || pronto.city,
-  region: texto(localTab.region) || pronto.region_id || pronto.region,
-  country: paisDoCampo || pronto.country_id || pronto.country,
-  subcontinent_id: paisDoCampo ? undefined : pronto.subcontinent_id,
-  continent_id: paisDoCampo ? undefined : pronto.continent_id
-}, data.locDefaultCountry);
-if (!local && data.locUseAddress && !texto(sessao.ip_override)) {
-  origemLocal = 'endereco';
-  local = montarLocal(enderecoDoUserData(userData), data.locDefaultCountry);
-}
-if (local) payload.user_location = local;
-else origemLocal = texto(sessao.ip_override) ? 'ip_override' : 'sem_localizacao';
-
-const p = payload.events[0].params;
-const extras = data.customParams || [];
-for (let i = 0; i < extras.length; i++) {
-  if (extras[i].name && texto(extras[i].value) !== '') p[extras[i].name] = extras[i].value;
-}
-if (sessao.session_id) p.session_id = sessao.session_id;
-if (sessao.session_number) p.session_number = makeNumber(sessao.session_number);
-if (sessao.engagement_time_msec) p.engagement_time_msec = makeNumber(sessao.engagement_time_msec);
-if (venda.value) p.value = makeNumber(venda.value);
-if (venda.currency) p.currency = venda.currency;
-if (venda.transaction_id) p.transaction_id = venda.transaction_id;
-if (venda.tax) p.tax = makeNumber(venda.tax);
-if (venda.shipping) p.shipping = makeNumber(venda.shipping);
-if (venda.coupon) p.coupon = venda.coupon;
-if (venda.affiliation) p.affiliation = venda.affiliation;
-if (venda.payment_type) p.payment_type = venda.payment_type;
-if (venda.items) p.items = venda.items;
-
-const validar = !!data.validar;
-if (validar) payload.validation_behavior = 'ENFORCE_RECOMMENDATIONS';
-
-const endpoint = 'https://www.google-analytics.com/' + (validar ? 'debug/mp/collect' : 'mp/collect') +
-  '?measurement_id=' + data.measurementIid + '&api_secret=' + data.apisecret;
-
-function registrar(resultado, extra) {
-  logToConsole(JSON.stringify({
-    tag: 'Wascer | GA4 Measurement Protocol',
-    pedido: p.transaction_id,
-    modo: validar ? 'validacao' : 'envio',
-    resultado: resultado,
-    localizacao: origemLocal,
-    user_location: payload.user_location,
-    detalhe: extra
-  }));
+function objeto(v) {
+  return getType(v) === 'object' ? v : {};
 }
 
-if (!texto(payload.client_id)) {
-  registrar('sem_client_id');
-  return data.gtmOnFailure();
+function listaDe(v) {
+  return getType(v) === 'array' ? v : [];
 }
 
-logToConsole('Payload: ', payload);
+function numero(v) {
+  if (v === undefined || v === null || v === '') return 0;
+  const n = makeNumber(v);
+  return n === n ? n : 0;
+}
 
-sendHttpRequest(endpoint, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  timeout: 5000
-}, JSON.stringify(payload)).then((response) => {
-  const ok = response.statusCode >= 200 && response.statusCode < 300;
-  if (validar) {
-    const corpo = JSON.parse(response.body || '{}') || {};
-    const msgs = corpo.validationMessages || [];
-    registrar(ok && msgs.length === 0 ? 'valido' : 'invalido', msgs);
-    return ok && msgs.length === 0 ? data.gtmOnSuccess() : data.gtmOnFailure();
+function dinheiro(v) {
+  return Math.round(numero(v) * 100) / 100;
+}
+
+function soNumeros(s) {
+  return s !== '' && soDigitos(s) === s;
+}
+
+// Campos da tag, cada um preenchido por uma variável do container.
+function fonteDosCampos() {
+  const sessao = tabela(data.sessionFields);
+  const venda = tabela(data.purchaseFields);
+  sessao.client_id = data.clientId;
+  sessao.session_id = data.sessionId;
+  venda.transaction_id = data.transactionId;
+  venda.value = data.value;
+  venda.currency = data.currency;
+  venda.items = data.items;
+  return {
+    sessao: sessao, venda: venda, local: tabela(data.locationFields), usuario: tabela(data.userDataFields),
+    outros: tabela(data.otherFields), extras: data.customParams || [], paisPadrao: data.locDefaultCountry,
+    usarEndereco: data.locUseAddress, validar: !!data.validar
+  };
+}
+
+function montarPayload(f) {
+  const sessao = f.sessao;
+  const venda = f.venda;
+  const localTab = f.local;
+  const outros = f.outros;
+  const userData = montarUserData(f.usuario, pais(f.paisPadrao));
+  const payload = {
+    client_id: sessao.client_id,
+    events: [{ name: 'purchase', params: {} }]
+  };
+  if (sessao.user_id) payload.user_id = sessao.user_id;
+  if (sessao.timestamp_micros) payload.timestamp_micros = sessao.timestamp_micros;
+  if (sessao.ip_override) payload.ip_override = sessao.ip_override;
+  if (userData) payload.user_data = userData;
+  if (outros.consent) payload.consent = outros.consent;
+  if (outros.device) payload.device = outros.device;
+  if (outros.user_properties) payload.user_properties = outros.user_properties;
+
+  // Localização: os campos da tag e, sem eles e sem IP, o endereço do comprador.
+  let origemLocal = 'campos';
+  const pronto = getType(localTab.user_location) === 'object' ? localTab.user_location : {};
+  const paisDoCampo = texto(localTab.country);
+  // Campo preenchido vale sobre o mesmo dado do objeto pronto; o que faltar vem do objeto.
+  let local = montarLocal({
+    city: texto(localTab.city) || pronto.city,
+    region: texto(localTab.region) || pronto.region_id || pronto.region,
+    country: paisDoCampo || pronto.country_id || pronto.country,
+    subcontinent_id: paisDoCampo ? undefined : pronto.subcontinent_id,
+    continent_id: paisDoCampo ? undefined : pronto.continent_id
+  }, f.paisPadrao);
+  if (!local && f.usarEndereco && !texto(sessao.ip_override)) {
+    origemLocal = 'endereco';
+    local = montarLocal(enderecoDoUserData(userData), f.paisPadrao);
   }
-  registrar(ok ? 'ok' : 'erro_' + response.statusCode);
-  if (ok) data.gtmOnSuccess();
-  else data.gtmOnFailure();
-}).catch((error) => {
-  registrar('falha_na_requisicao');
-  data.gtmOnFailure();
-});
+  if (local) payload.user_location = local;
+  else origemLocal = texto(sessao.ip_override) ? 'ip_override' : 'sem_localizacao';
+
+  const p = payload.events[0].params;
+  const extras = f.extras;
+  for (let i = 0; i < extras.length; i++) {
+    if (extras[i].name && texto(extras[i].value) !== '') p[extras[i].name] = extras[i].value;
+  }
+  if (sessao.session_id) p.session_id = sessao.session_id;
+  if (sessao.session_number) p.session_number = makeNumber(sessao.session_number);
+  if (sessao.engagement_time_msec) p.engagement_time_msec = makeNumber(sessao.engagement_time_msec);
+  if (venda.value) p.value = makeNumber(venda.value);
+  if (venda.currency) p.currency = venda.currency;
+  if (venda.transaction_id) p.transaction_id = venda.transaction_id;
+  if (venda.tax) p.tax = makeNumber(venda.tax);
+  if (venda.shipping) p.shipping = makeNumber(venda.shipping);
+  if (venda.coupon) p.coupon = venda.coupon;
+  if (venda.affiliation) p.affiliation = venda.affiliation;
+  if (venda.payment_type) p.payment_type = venda.payment_type;
+  if (venda.items) p.items = venda.items;
+  return { payload: payload, origemLocal: origemLocal };
+}
+
+// Manda ao GA4 e devolve (ok, status, validationMessages) ou (false, 0, [], motivo) quando não houve resposta.
+function enviar(payload, validar, depois) {
+  const endpoint = 'https://www.google-analytics.com/' + (validar ? 'debug/mp/collect' : 'mp/collect') +
+    '?measurement_id=' + data.measurementIid + '&api_secret=' + data.apisecret;
+  logToConsole('Payload: ', payload);
+  sendHttpRequest(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    timeout: 5000
+  }, JSON.stringify(payload)).then((response) => {
+    const ok = response.statusCode >= 200 && response.statusCode < 300;
+    let msgs = [];
+    if (validar) msgs = listaDe(objeto(JSON.parse(response.body || '{}')).validationMessages);
+    depois(ok, response.statusCode, msgs, '');
+  }).catch((erro) => {
+    const razao = erro && erro.reason;
+    depois(false, 0, [], razao === 'timed_out' ? 'tempo_esgotado' : 'sem_resposta');
+  });
+}
+
+function rodarComCampos() {
+  const f = fonteDosCampos();
+  const m = montarPayload(f);
+  const payload = m.payload;
+  const p = payload.events[0].params;
+  if (f.validar) payload.validation_behavior = 'ENFORCE_RECOMMENDATIONS';
+  const registrar = (resultado, extra) => {
+    logToConsole(JSON.stringify({
+      tag: NOME,
+      pedido: p.transaction_id,
+      modo: f.validar ? 'validacao' : 'envio',
+      resultado: resultado,
+      localizacao: m.origemLocal,
+      user_location: payload.user_location,
+      detalhe: extra
+    }));
+  };
+  if (!texto(payload.client_id)) {
+    registrar('sem_client_id');
+    return data.gtmOnFailure();
+  }
+  enviar(payload, f.validar, (ok, status, msgs, falha) => {
+    if (falha) {
+      registrar('falha_na_requisicao');
+      return data.gtmOnFailure();
+    }
+    if (f.validar) {
+      registrar(ok && msgs.length === 0 ? 'valido' : 'invalido', msgs);
+      return ok && msgs.length === 0 ? data.gtmOnSuccess() : data.gtmOnFailure();
+    }
+    registrar(ok ? 'ok' : 'erro_' + status);
+    if (ok) data.gtmOnSuccess();
+    else data.gtmOnFailure();
+  });
+}
+
+// Venda do Kronos: lê a compra que o Kronos manda no evento Purch - GA4 (order, customer, visitor, event_id,
+// event_time_ms) e responde nos cabeçalhos x-purch-tag, x-purch-resultado e x-purch-motivo. teste = true e o
+// cabeçalho de preview validam em debug/mp/collect; purch_verificacao = true só confirma que a tag está publicada.
+const HORA_MS = 3600000;
+const CHAVES_DO_DOC = { client_id: ['client_id'], session_id: ['ga_session_id'], session_number: ['ga_session_number'], ip: ['ip_override'] };
+const VISITANTE = ['client_id', 'session_id', 'session_number', 'ip'];
+
+function emTeste() {
+  if (getEventData('teste') === true) return true;
+  if (texto(getRequestHeader('x-gtm-server-preview'))) return true;
+  const cv = getContainerVersion();
+  return !!(cv && (cv.previewMode || cv.debugMode));
+}
+
+function visitante(doc) {
+  const corpo = objeto(getEventData('visitor'));
+  const v = {};
+  for (let i = 0; i < VISITANTE.length; i++) {
+    const campo = VISITANTE[i];
+    let valor = texto(corpo[campo]);
+    const chaves = CHAVES_DO_DOC[campo];
+    for (let j = 0; !valor && j < chaves.length; j++) valor = texto(doc[chaves[j]]);
+    v[campo] = valor;
+  }
+  return v;
+}
+
+// Completa a visita pelo documento do Wascer Store, como a variável Wascer Store Read.
+function buscarNoWascerStore(seguir) {
+  const v = visitante({});
+  const token = texto(objeto(getEventData('visitor')).token_checkout);
+  const base = texto(getRequestHeader('x-url-api'));
+  if ((v.client_id && v.session_id && v.ip) || !token || !base) return seguir({});
+  let seguiu = false;
+  const uma = (doc) => {
+    if (seguiu) return;
+    seguiu = true;
+    seguir(doc);
+  };
+  sendHttpRequest(base + '/get?document_key=' + encodeUriComponent(token), {
+    method: 'GET',
+    timeout: 3000,
+    headers: {
+      'x-container-identifier': texto(getRequestHeader('x-container-identifier')),
+      'x-user-id': texto(getRequestHeader('x-user-id'))
+    }
+  }).then((r) => {
+    let doc = {};
+    if (r && r.statusCode === 200 && r.body) doc = objeto(objeto(getType(r.body) === 'string' ? JSON.parse(r.body) : r.body).data);
+    uma(doc);
+  }).catch(() => {
+    uma({});
+  });
+}
+
+function idDoItem(item, formato) {
+  return (texto(formato) || '{variant_id}').split('{variant_id}').join(texto(item.id))
+    .split('{product_id}').join(texto(item.product_id))
+    .split('{sku}').join(texto(item.sku));
+}
+
+function itemDoKronos(it) {
+  const item = objeto(it);
+  const out = {
+    item_id: idDoItem(item, data.kronosItemId || 'shopify_BR_{product_id}_{variant_id}'),
+    item_name: texto(item.name),
+    price: dinheiro(item.price),
+    quantity: Math.round(numero(item.quantity))
+  };
+  if (texto(item.variant)) out.item_variant = texto(item.variant);
+  if (texto(item.brand)) out.item_brand = texto(item.brand);
+  return out;
+}
+
+function fonteDoKronos(v, pedidoId, ms) {
+  const pedido = objeto(getEventData('order'));
+  const cliente = objeto(getEventData('customer'));
+  const sessao = { client_id: v.client_id, timestamp_micros: ms * 1000 };
+  if (v.ip) sessao.ip_override = v.ip;
+  if (v.session_id) {
+    sessao.session_id = soNumeros(v.session_id) ? makeNumber(v.session_id) : v.session_id;
+    sessao.engagement_time_msec = 1;
+  }
+  if (soNumeros(v.session_number)) sessao.session_number = v.session_number;
+  const venda = {
+    transaction_id: pedidoId,
+    value: dinheiro(data.kronosValor === 'total' ? pedido.value : pedido.subtotal),
+    currency: texto(pedido.currency).toUpperCase() || 'BRL',
+    tax: dinheiro(pedido.tax),
+    shipping: dinheiro(pedido.shipping),
+    items: listaDe(pedido.items).map(itemDoKronos)
+  };
+  if (texto(pedido.coupon)) venda.coupon = texto(pedido.coupon);
+  return {
+    sessao: sessao, venda: venda, local: {}, outros: {}, extras: [], paisPadrao: 'BR', usarEndereco: true,
+    usuario: {
+      email: cliente.email, phone: cliente.phone, first_name: cliente.first_name, last_name: cliente.last_name,
+      city: cliente.city, region: cliente.region, postal_code: cliente.postal_code, country: cliente.country
+    }
+  };
+}
+
+function rodarComKronos() {
+  const pedidoId = texto(getEventData('event_id')) || texto(objeto(getEventData('order')).id);
+  let modo = 'producao';
+  let terminado = false;
+  const terminar = (resultado, motivo, extra) => {
+    if (terminado) return;
+    terminado = true;
+    setResponseHeader('x-purch-resultado', resultado);
+    if (motivo) setResponseHeader('x-purch-motivo', motivo);
+    const linha = { tag: NOME, origem: 'kronos', pedido: pedidoId, modo: modo, resultado: resultado };
+    if (motivo) linha.motivo = motivo;
+    if (extra) linha.detalhe = extra;
+    logToConsole(JSON.stringify(linha));
+    if (resultado === 'falha') data.gtmOnFailure();
+    else data.gtmOnSuccess();
+  };
+  setResponseHeader('x-purch-tag', 'ga4');
+  if (getEventData('purch_verificacao') === true) {
+    modo = 'verificacao';
+    return terminar('verificacao', '');
+  }
+  if (!pedidoId) return terminar('falha', 'sem_event_id');
+  if (emTeste()) modo = 'teste';
+  buscarNoWascerStore((doc) => {
+    const v = visitante(doc);
+    const agora = getTimestampMillis();
+    let aviso = '';
+    if (!v.client_id) {
+      if (data.kronosSemClientId !== true) return terminar('falha', 'sem_client_id');
+      v.client_id = pedidoId + '.' + Math.floor(agora / 1000);
+      aviso = 'client_id_do_pedido';
+    }
+    // Até 72 h no passado, o limite do Measurement Protocol.
+    let ms = Math.floor(numero(getEventData('event_time_ms')));
+    if (ms <= 0) ms = agora;
+    if (ms < agora - 72 * HORA_MS + 60000) {
+      ms = agora - 72 * HORA_MS + 60000;
+      aviso = 'hora_ajustada_72h';
+    }
+    if (ms > agora) ms = agora;
+    const m = montarPayload(fonteDoKronos(v, pedidoId, ms));
+    const teste = modo === 'teste';
+    enviar(m.payload, teste, (ok, status, msgs, falha) => {
+      if (falha) return terminar('falha', falha);
+      if (!ok) return terminar('falha', 'http_' + status);
+      if (teste && msgs.length) {
+        return terminar('falha', 'validacao', msgs.map((x) => texto(objeto(x).fieldPath) + ' ' + texto(objeto(x).validationCode)).join(', '));
+      }
+      terminar('ok', '', aviso || m.origemLocal);
+    });
+  });
+}
+
+if (KRONOS) rodarComKronos();
+else rodarComCampos();
 
 
 ___SERVER_PERMISSIONS___
@@ -746,6 +1072,178 @@ ___SERVER_PERMISSIONS___
   {
     "instance": {
       "key": {
+        "publicId": "read_event_data",
+        "versionId": "1"
+      },
+      "param": [
+        {
+          "key": "eventDataAccess",
+          "value": {
+            "type": 1,
+            "string": "any"
+          }
+        }
+      ]
+    },
+    "clientAnnotations": {
+      "isEditedByUser": true
+    },
+    "isRequired": true
+  },
+  {
+    "instance": {
+      "key": {
+        "publicId": "read_container_data",
+        "versionId": "1"
+      },
+      "param": []
+    },
+    "clientAnnotations": {
+      "isEditedByUser": true
+    },
+    "isRequired": true
+  },
+  {
+    "instance": {
+      "key": {
+        "publicId": "read_request",
+        "versionId": "1"
+      },
+      "param": [
+        {
+          "key": "headerWhitelist",
+          "value": {
+            "type": 2,
+            "listItem": [
+              {
+                "type": 3,
+                "mapKey": [
+                  {
+                    "type": 1,
+                    "string": "headerName"
+                  }
+                ],
+                "mapValue": [
+                  {
+                    "type": 1,
+                    "string": "x-url-api"
+                  }
+                ]
+              },
+              {
+                "type": 3,
+                "mapKey": [
+                  {
+                    "type": 1,
+                    "string": "headerName"
+                  }
+                ],
+                "mapValue": [
+                  {
+                    "type": 1,
+                    "string": "x-container-identifier"
+                  }
+                ]
+              },
+              {
+                "type": 3,
+                "mapKey": [
+                  {
+                    "type": 1,
+                    "string": "headerName"
+                  }
+                ],
+                "mapValue": [
+                  {
+                    "type": 1,
+                    "string": "x-user-id"
+                  }
+                ]
+              },
+              {
+                "type": 3,
+                "mapKey": [
+                  {
+                    "type": 1,
+                    "string": "headerName"
+                  }
+                ],
+                "mapValue": [
+                  {
+                    "type": 1,
+                    "string": "x-gtm-server-preview"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "headersAllowed",
+          "value": {
+            "type": 8,
+            "boolean": true
+          }
+        },
+        {
+          "key": "requestAccess",
+          "value": {
+            "type": 1,
+            "string": "specific"
+          }
+        },
+        {
+          "key": "headerAccess",
+          "value": {
+            "type": 1,
+            "string": "specific"
+          }
+        },
+        {
+          "key": "queryParameterAccess",
+          "value": {
+            "type": 1,
+            "string": "any"
+          }
+        }
+      ]
+    },
+    "clientAnnotations": {
+      "isEditedByUser": true
+    },
+    "isRequired": true
+  },
+  {
+    "instance": {
+      "key": {
+        "publicId": "access_response",
+        "versionId": "1"
+      },
+      "param": [
+        {
+          "key": "writeResponseAccess",
+          "value": {
+            "type": 1,
+            "string": "any"
+          }
+        },
+        {
+          "key": "writeHeaderAccess",
+          "value": {
+            "type": 1,
+            "string": "specific"
+          }
+        }
+      ]
+    },
+    "clientAnnotations": {
+      "isEditedByUser": true
+    },
+    "isRequired": true
+  },
+  {
+    "instance": {
+      "key": {
         "publicId": "send_http",
         "versionId": "1"
       },
@@ -754,23 +1252,7 @@ ___SERVER_PERMISSIONS___
           "key": "allowedUrls",
           "value": {
             "type": 1,
-            "string": "specific"
-          }
-        },
-        {
-          "key": "urls",
-          "value": {
-            "type": 2,
-            "listItem": [
-              {
-                "type": 1,
-                "string": "https://www.google-analytics.com/mp/collect*"
-              },
-              {
-                "type": 1,
-                "string": "https://www.google-analytics.com/debug/mp/collect*"
-              }
-            ]
+            "string": "any"
           }
         }
       ]
@@ -891,6 +1373,104 @@ scenarios:
     assertThat(pedido.url).isEqualTo('https://www.google-analytics.com/debug/mp/collect?measurement_id=G-EXEMPLO123&api_secret=SEGREDO_EXEMPLO');
     assertThat(pedido.corpo.validation_behavior).isEqualTo('ENFORCE_RECOMMENDATIONS');
     assertApi('gtmOnFailure').wasCalled();
+- name: "Venda do Kronos monta a compra e responde ok ao Kronos"
+  code: |-
+    runCode(kronos({}));
+    assertThat(pedido.url).isEqualTo('https://www.google-analytics.com/mp/collect?measurement_id=G-EXEMPLO123&api_secret=SEGREDO_EXEMPLO');
+    assertThat(pedido.corpo.client_id).isEqualTo('111.222');
+    assertThat(pedido.corpo.timestamp_micros).isEqualTo((AGORA - 60000) * 1000);
+    assertThat(pedido.corpo.ip_override).isEqualTo('203.0.113.7');
+    assertThat(pedido.corpo.user_location).isUndefined();
+    assertThat(pedido.corpo.validation_behavior).isUndefined();
+    assertThat(pedido.corpo.user_data).isEqualTo({
+      sha256_email_address: sha('joaosilva@gmail.com'),
+      sha256_phone_number: sha('+5511988887777'),
+      address: { sha256_first_name: sha('joão'), sha256_last_name: sha('silva'), city: 'São Paulo', region: 'SP', postal_code: '01000-000', country: 'BR' }
+    });
+    assertThat(pedido.corpo.events[0]).isEqualTo({ name: 'purchase', params: {
+      session_id: 1765900000, session_number: 2, engagement_time_msec: 1, value: 189.9, currency: 'BRL', transaction_id: '1001',
+      shipping: 20, coupon: 'NATAL', items: [{ item_id: 'shopify_BR_P1_V1', item_name: 'Camisa', price: 189.9, quantity: 1, item_variant: 'M' }] } });
+    assertThat(cabecalhos['x-purch-tag']).isEqualTo('ga4');
+    assertThat(cabecalhos['x-purch-resultado']).isEqualTo('ok');
+    assertThat(cabecalhos['x-purch-motivo']).isUndefined();
+    assertApi('gtmOnSuccess').wasCalled();
+- name: "Venda do Kronos sem IP leva a localização do endereço"
+  code: |-
+    runCode(kronos({ evento: { visitor: { client_id: '111.222', session_id: '1765900000' } } }));
+    assertThat(pedido.corpo.ip_override).isUndefined();
+    assertThat(pedido.corpo.user_location).isEqualTo({ city: 'São Paulo', region_id: 'BR-SP', country_id: 'BR', subcontinent_id: '005', continent_id: '019' });
+- name: "Venda do Kronos com o total do pedido e outro formato de item_id"
+  code: |-
+    runCode(kronos({ valor: 'total', itemId: '{sku}' }));
+    assertThat(pedido.corpo.events[0].params.value).isEqualTo(209.9);
+    assertThat(pedido.corpo.events[0].params.items[0].item_id).isEqualTo('S1');
+- name: "Teste do Kronos valida no debug e devolve a mensagem do GA4"
+  code: |-
+    respostaDoGa4(200, '{"validationMessages":[{"fieldPath":"events.params.items","validationCode":"VALUE_INVALID"}]}');
+    runCode(kronos({ evento: { teste: true } }));
+    assertThat(pedido.url).isEqualTo('https://www.google-analytics.com/debug/mp/collect?measurement_id=G-EXEMPLO123&api_secret=SEGREDO_EXEMPLO');
+    assertThat(pedido.corpo.validation_behavior).isUndefined();
+    assertThat(cabecalhos['x-purch-resultado']).isEqualTo('falha');
+    assertThat(cabecalhos['x-purch-motivo']).isEqualTo('validacao');
+    assertApi('gtmOnFailure').wasCalled();
+- name: "Pedido com o cabeçalho de preview vai ao debug"
+  code: |-
+    respostaDoGa4(200, '{"validationMessages":[]}');
+    runCode(kronos({ cabecalhos: { 'x-gtm-server-preview': 'ZW52LTE=' } }));
+    assertThat(pedido.url).isEqualTo('https://www.google-analytics.com/debug/mp/collect?measurement_id=G-EXEMPLO123&api_secret=SEGREDO_EXEMPLO');
+    assertThat(cabecalhos['x-purch-resultado']).isEqualTo('ok');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: "Verificação da publicação responde sem enviar"
+  code: |-
+    runCode(kronos({ evento: { purch_verificacao: true } }));
+    assertThat(pedido).isUndefined();
+    assertThat(cabecalhos['x-purch-tag']).isEqualTo('ga4');
+    assertThat(cabecalhos['x-purch-resultado']).isEqualTo('verificacao');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: "Venda do Kronos sem client_id falha sem enviar"
+  code: |-
+    runCode(kronos({ evento: { visitor: {} } }));
+    assertThat(pedido).isUndefined();
+    assertThat(cabecalhos['x-purch-resultado']).isEqualTo('falha');
+    assertThat(cabecalhos['x-purch-motivo']).isEqualTo('sem_client_id');
+    assertApi('gtmOnFailure').wasCalled();
+- name: "Sem client_id e com a opção ligada cria um a partir do pedido"
+  code: |-
+    runCode(kronos({ evento: { visitor: {} }, semClientId: true }));
+    assertThat(pedido.corpo.client_id).isEqualTo('1001.1765900000');
+    assertThat(cabecalhos['x-purch-resultado']).isEqualTo('ok');
+- name: "Visita completada pelo Wascer Store"
+  code: |-
+    let busca;
+    mock('sendHttpRequest', (url, opcoes, enviado) => {
+      if (url.indexOf('https://store.exemplo/') === 0) {
+        busca = { url: url, cabecalhos: opcoes.headers };
+        return { then: (ok) => { ok({ statusCode: 200, body: '{"data":{"client_id":"333.444","ga_session_id":"1765800000","ip_override":"198.51.100.9"}}' }); return { catch: () => {} }; } };
+      }
+      pedido = { url: url, corpo: JSON.parse(enviado) };
+      return { then: (ok) => { ok({ statusCode: 204, body: '' }); return { catch: () => {} }; } };
+    });
+    runCode(kronos({ evento: { visitor: { token_checkout: 'tok 1' } }, cabecalhos: { 'x-url-api': 'https://store.exemplo', 'x-container-identifier': 'c1', 'x-user-id': 'u1' } }));
+    assertThat(busca).isEqualTo({ url: 'https://store.exemplo/get?document_key=tok%201', cabecalhos: { 'x-container-identifier': 'c1', 'x-user-id': 'u1' } });
+    assertThat(pedido.corpo.client_id).isEqualTo('333.444');
+    assertThat(pedido.corpo.ip_override).isEqualTo('198.51.100.9');
+    assertThat(pedido.corpo.events[0].params.session_id).isEqualTo(1765800000);
+- name: "Hora do pedido com mais de 72 h vai no limite"
+  code: |-
+    runCode(kronos({ evento: { event_time_ms: AGORA - 100 * 3600000 } }));
+    assertThat(pedido.corpo.timestamp_micros).isEqualTo((AGORA - 72 * 3600000 + 60000) * 1000);
+- name: "Resposta 500 do GA4 é falha para o Kronos"
+  code: |-
+    respostaDoGa4(500, '');
+    runCode(kronos({}));
+    assertThat(cabecalhos['x-purch-resultado']).isEqualTo('falha');
+    assertThat(cabecalhos['x-purch-motivo']).isEqualTo('http_500');
+    assertApi('gtmOnFailure').wasCalled();
+- name: "Venda do Kronos sem event_id falha"
+  code: |-
+    runCode(kronos({ evento: { event_id: '', order: {} } }));
+    assertThat(pedido).isUndefined();
+    assertThat(cabecalhos['x-purch-motivo']).isEqualTo('sem_event_id');
 setup: |-
   const JSON = require('JSON');
   let pedido;
@@ -922,6 +1502,30 @@ setup: |-
       userDataFields: linhas(o.usuario), otherFields: linhas(o.outros), customParams: o.extras || []
     };
   };
+  let cabecalhos = {};
+  mock('setResponseHeader', (k, v) => { cabecalhos[k] = v; });
+  const AGORA = 1765900000000;
+  mock('getTimestampMillis', () => AGORA);
+  const kronos = (o) => {
+    const ev = {
+      event_id: '1001', event_time_ms: AGORA - 60000,
+      order: { id: '1001', subtotal: 189.9, value: 209.9, tax: 0, shipping: 20, currency: 'brl', coupon: 'NATAL',
+        items: [{ id: 'V1', product_id: 'P1', sku: 'S1', name: 'Camisa', price: 189.9, quantity: 1, variant: 'M' }] },
+      customer: { email: 'Joao.Silva@gmail.com', phone: '+5511988887777', first_name: 'João', last_name: 'Silva',
+        city: 'São Paulo', region: 'SP', postal_code: '01000-000', country: 'BR' },
+      visitor: { client_id: '111.222', session_id: '1765900000', session_number: '2', ip: '203.0.113.7' }
+    };
+    Object.keys(o.evento || {}).forEach((k) => { ev[k] = o.evento[k]; });
+    mock('getEventData', (k) => ev[k]);
+    mock('getRequestHeader', (h) => (o.cabecalhos || {})[h]);
+    mock('getContainerVersion', () => ({ previewMode: false, debugMode: false }));
+    return { measurementIid: 'G-EXEMPLO123', apisecret: 'SEGREDO_EXEMPLO', origem: 'kronos',
+      kronosValor: o.valor, kronosItemId: o.itemId, kronosSemClientId: !!o.semClientId };
+  };
+  const respostaDoGa4 = (status, corpo) => mock('sendHttpRequest', (url, opcoes, enviado) => {
+    pedido = { url: url, corpo: JSON.parse(enviado) };
+    return { then: (ok) => { ok({ statusCode: status, body: corpo }); return { catch: () => {} }; } };
+  });
 
 
 ___NOTES___

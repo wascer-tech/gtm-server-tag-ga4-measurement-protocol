@@ -19,6 +19,8 @@ for anyone to use.
 5. Carries tax, shipping, coupon, affiliation and payment type when you map them.
 6. Accepts `consent`, `device`, `user_properties` and your own purchase parameters.
 7. Has a test mode that validates the sale against GA4 without recording it.
+8. Reads the sale sent by Wascer Kronos (`Purch - GA4` event) and returns the
+   result to Kronos, so Kronos only confirms an order GA4 accepted.
 
 ## Installation
 
@@ -37,11 +39,24 @@ each one in English.
 |---|---|---|
 | Measurement ID | Text | The web stream the sale goes to, as `G-XXXXXXX`. |
 | API Secret | Text | Measurement Protocol secret created in the same stream. |
+| Dados da venda (Sale data) | Radio | `Campos da tag` (tag fields, the default) maps each field to a variable. `Venda do Kronos` (Kronos sale) reads the sale from the Kronos event and hides the groups below. |
+| Venda do Kronos (Kronos sale) | Group | Only with the Kronos sale. Purchase value (items subtotal or order total), `item_id` format (`{product_id}`, `{variant_id}`, `{sku}`) and whether to send without `client_id`, using one built from the order. |
 | Sessão (Session) | Group | `client_id` and `session_id`, plus optional session number, user id, timestamp, IP override and engagement time. |
 | Venda (Purchase) | Group | `transaction_id`, `value`, `currency` and `items`, plus optional tax, shipping, coupon, affiliation and payment type. |
 | Localização (Location) | Group | City, state and country, or a ready `user_location` object. Default country, and an option to fall back to the buyer address when there is no location and no IP. |
 | Dados do comprador (Buyer data) | Group | Email, phone, first name, last name, street, city, state, postal code and country, or a ready `user_data` object. Hashed before sending. |
 | Mais opções (More options) | Group | `consent`, `device` and `user_properties` objects, custom purchase parameters, and the test mode. |
+
+## Kronos sale
+
+With **Venda do Kronos**, fill in Measurement ID and API Secret and use a Custom
+trigger with event name equals `Purch - GA4`. The tag reads `order`, `customer`,
+`visitor`, `event_id` and `event_time_ms` from the event, completes the visit
+from the Wascer Store when the event lacks `client_id`, `session_id` or IP, and
+writes `x-purch-tag`, `x-purch-resultado` and `x-purch-motivo` to the response.
+Kronos test sends and requests with the `X-Gtm-Server-Preview` header go to
+`debug/mp/collect`. The publish check (`purch_verificacao`) answers without
+sending anything to GA4.
 
 ## Requirements
 
