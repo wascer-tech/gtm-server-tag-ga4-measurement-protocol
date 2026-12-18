@@ -19,7 +19,7 @@ for anyone to use.
 5. Carries tax, shipping, coupon, affiliation and payment type when you map them.
 6. Accepts `consent`, `device`, `user_properties` and your own purchase parameters.
 7. Has a test mode that validates the sale against GA4 without recording it.
-8. Reads the sale sent by Wascer Kronos (`Purch - GA4` event) and returns the
+8. Reads the sale sent by Wascer Kronos (`Kronos - GA4` event) and returns the
    result to Kronos, so Kronos only confirms an order GA4 accepted.
 
 ## Installation
@@ -50,7 +50,7 @@ each one in English.
 ## Kronos sale
 
 With **Venda do Kronos**, fill in Measurement ID and API Secret and use a Custom
-trigger with event name equals `Purch - GA4`. The tag reads `order`, `customer`,
+trigger with event name equals `Kronos - GA4`. The tag reads `order`, `customer`,
 `visitor`, `event_id` and `event_time_ms` from the event, completes the visit
 from the Wascer Store when the event lacks `client_id`, `session_id` or IP, and
 writes `x-purch-tag`, `x-purch-resultado` and `x-purch-motivo` to the response.
