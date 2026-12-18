@@ -59,7 +59,7 @@ ___TEMPLATE_PARAMETERS___
       {
         "value": "kronos",
         "displayValue": "Venda do Kronos",
-        "help": "Lê a venda do evento Purch - GA4 e devolve o resultado ao Kronos."
+        "help": "Lê a venda do evento Kronos - GA4 e devolve o resultado ao Kronos."
       }
     ]
   },
@@ -886,7 +886,7 @@ function rodarComCampos() {
   });
 }
 
-// Venda do Kronos: lê a compra que o Kronos manda no evento Purch - GA4 (order, customer, visitor, event_id,
+// Venda do Kronos: lê a compra que o Kronos manda no evento Kronos - GA4 (order, customer, visitor, event_id,
 // event_time_ms) e responde nos cabeçalhos x-purch-tag, x-purch-resultado e x-purch-motivo. teste = true e o
 // cabeçalho de preview validam em debug/mp/collect; purch_verificacao = true só confirma que a tag está publicada.
 const HORA_MS = 3600000;
