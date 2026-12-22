@@ -40,7 +40,7 @@ each one in English.
 | Measurement ID | Text | The web stream the sale goes to, as `G-XXXXXXX`. |
 | API Secret | Text | Measurement Protocol secret created in the same stream. |
 | Dados da venda (Sale data) | Radio | `Campos da tag` (tag fields, the default) maps each field to a variable. `Venda do Kronos` (Kronos sale) reads the sale from the Kronos event and hides the groups below. |
-| Venda do Kronos (Kronos sale) | Group | Only with the Kronos sale. Purchase value (items subtotal or order total), `item_id` format (`{product_id}`, `{variant_id}`, `{sku}`) and whether to send without `client_id`, using one built from the order. |
+| Venda do Kronos (Kronos sale) | Group | Only with the Kronos sale. Purchase value (items subtotal or order total), `item_id` format (`{product_id}`, `{variant_id}`, `{sku}`), used only when the item arrives without its own `item_id` and whether to send without `client_id`, using one built from the order. |
 | Sessão (Session) | Group | `client_id` and `session_id`, plus optional session number, user id, timestamp, IP override and engagement time. |
 | Venda (Purchase) | Group | `transaction_id`, `value`, `currency` and `items`, plus optional tax, shipping, coupon, affiliation and payment type. |
 | Localização (Location) | Group | City, state and country, or a ready `user_location` object. Default country, and an option to fall back to the buyer address when there is no location and no IP. |

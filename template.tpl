@@ -91,7 +91,7 @@ ___TEMPLATE_PARAMETERS___
         "name": "kronosItemId",
         "displayName": "Formato do item_id",
         "simpleValueType": true,
-        "help": "Use {product_id}, {variant_id} e {sku}.",
+        "help": "Vale para o item que chega sem item_id. Use {product_id}, {variant_id} e {sku}.",
         "defaultValue": "shopify_BR_{product_id}_{variant_id}"
       },
       {
@@ -950,7 +950,7 @@ function idDoItem(item, formato) {
 function itemDoKronos(it) {
   const item = objeto(it);
   const out = {
-    item_id: idDoItem(item, data.kronosItemId || 'shopify_BR_{product_id}_{variant_id}'),
+    item_id: texto(item.item_id) || idDoItem(item, data.kronosItemId || 'shopify_BR_{product_id}_{variant_id}'),
     item_name: texto(item.name),
     price: dinheiro(item.price),
     quantity: Math.round(numero(item.quantity))
@@ -1404,6 +1404,12 @@ scenarios:
     runCode(kronos({ valor: 'total', itemId: '{sku}' }));
     assertThat(pedido.corpo.events[0].params.value).isEqualTo(209.9);
     assertThat(pedido.corpo.events[0].params.items[0].item_id).isEqualTo('S1');
+- name: "Item com item_id do Kronos sai com ele, e o formato vale só para o item sem item_id"
+  code: |-
+    runCode(kronos({ evento: { order: { id: '1001', subtotal: 209.9, value: 229.9, shipping: 20, currency: 'BRL', items: [
+      { item_id: 'shopify_ZZ_P1_V1', id: 'V1', product_id: 'P1', sku: 'S1', name: 'Camisa', price: '189.9', quantity: 1 },
+      { item_id: '', id: 'V2', product_id: 'P2', sku: 'S2', name: 'Meia', price: '10', quantity: 2 }] } } }));
+    assertThat(pedido.corpo.events[0].params.items.map((i) => i.item_id)).isEqualTo(['shopify_ZZ_P1_V1', 'shopify_BR_P2_V2']);
 - name: "Teste do Kronos valida no debug e devolve a mensagem do GA4"
   code: |-
     respostaDoGa4(200, '{"validationMessages":[{"fieldPath":"events.params.items","validationCode":"VALUE_INVALID"}]}');
